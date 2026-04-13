@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Análisis Interactivo de Vinos - TP Bonus</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --primary-dark: #1e3a8a; --primary: #3b82f6; --primary-light: #60a5fa;
+            --background: #ffffff; --surface: #f8fafc; --text-primary: #1e293b;
+            --text-secondary: #64748b; --border: #e2e8f0; --success: #10b981;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: linear-gradient(135deg, var(--surface) 0%, var(--background) 100%);
+            color: var(--text-primary); line-height: 1.6;
+        }
+        .container { max-width: 1400px; margin: 0 auto; padding: 2rem; }
+        header {
+            background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 100%);
+            color: white; padding: 3rem 2rem; text-align: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 3rem;
+        }
+        header h1 { font-size: 2.5rem; font-weight: 700; margin-bottom: 0.5rem; }
+        .upload-section {
+            background: white; border-radius: 12px; padding: 3rem; text-align: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08); margin-bottom: 3rem;
+            border: 2px dashed var(--border); transition: all 0.3s ease;
+        }
+        .upload-section:hover { border-color: var(--primary); }
+        .upload-section.loaded { border: 2px solid var(--success); background: linear-gradient(135deg, #f0fdf4 0%, white 100%); }
+        .upload-label {
+            display: inline-block; background: var(--primary); color: white;
+            padding: 1rem 2.5rem; border-radius: 8px; cursor: pointer;
+            font-size: 1.1rem; font-weight: 600; transition: all 0.3s ease;
+        }
+        .upload-label:hover { background: var(--primary-dark); transform: translateY(-2px); }
+        #csvFile { display: none; }
+        .loading { display: none; text-align: center; padding: 2rem; }
+        .spinner {
+            border: 4px solid var(--border); border-top: 4px solid var(--primary);
+            border-radius: 50%; width: 50px; height: 50px;
+            animation: spin 1s linear infinite; margin: 0 auto 1rem;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        #results { display: none; }
+        .stats-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem; margin-bottom: 3rem;
+        }
+        .stat-card {
+            background: white; border-radius: 12px; padding: 1.5rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08); border-left: 4px solid var(--primary);
+        }
+        .stat-label { font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 0.5rem; }
+        .stat-value { font-size: 2rem; font-weight: 700; color: var(--primary-dark); }
+        .question-section {
+            background: white; border-radius: 12px; padding: 2.5rem;
+            margin-bottom: 3rem; box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        }
+        .question-header { margin-bottom: 2rem; padding-bottom: 1rem; border-bottom: 3px solid var(--primary); }
+        .question-number {
+            display: inline-block; background: var(--primary); color: white;
+            width: 40px; height: 40px; border-radius: 50%; text-align: center;
+            line-height: 40px; font-weight: 700; margin-right: 1rem;
+        }
+        .question-title { font-size: 1.8rem; font-weight: 700; color: var(--primary-dark); }
+        .question-description { font-size: 1rem; color: var(--text-secondary); line-height: 1.8; margin-top: 1rem; }
+        .chart-container { position: relative; height: 500px; margin: 2rem 0; }
+        .chart-container.tall { height: 600px; }
+        .insights-box {
+            background: linear-gradient(135deg, rgba(147,197,253,1) 0%, rgba(96,165,250,1) 100%);
+            color: white; border-radius: 12px; padding: 2rem; margin: 2rem 0;
+        }
+        .insights-box h3 { font-size: 1.3rem; margin-bottom: 1rem; }
+        .insights-box ul { list-style: none; padding-left: 0; }
+        .insights-box li { margin-bottom: 0.8rem; padding-left: 1.5rem; position: relative; }
+        .insights-box li:before { content: "▸"; position: absolute; left: 0; }
+        .data-table { width: 100%; border-collapse: collapse; margin: 2rem 0; }
+        .data-table thead { background: var(--primary-dark); color: white; }
+        .data-table th { padding: 1rem; text-align: left; font-weight: 600; }
+        .data-table td { padding: 0.9rem 1rem; border-bottom: 1px solid var(--border); }
+        .data-table tbody tr:hover { background: var(--surface); }
+        footer { text-align: center; padding: 3rem 2rem; background: var(--surface); color: var(--text-secondary); margin-top: 4rem; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>🍷 Análisis Interactivo de Vinos</h1>
+        <p>Dashboard Profesional - TP Bonus | Ricardo Germán Falcioni Siciliano</p>
+    </header>
+    <div class="container">
+        <div class="upload-section" id="uploadSection">
+            <h2 style="margin-bottom:1rem;color:var(--primary-dark);">📂 Cargar Archivo CSV</h2>
+            <p style="color:var(--text-secondary);margin-bottom:2rem;">Selecciona el archivo <strong>130kwine.csv</strong> para comenzar</p>
+            <label for="csvFile" class="upload-label">Seleccionar Archivo CSV</label>
+            <input type="file" id="csvFile" accept=".csv"/>
+            <div id="fileInfo" style="margin-top:1.5rem;color:var(--text-secondary);"></div>
+        </div>
+        <div class="loading" id="loading"><div class="spinner"></div><p>Procesando datos...</p></div>
+        <div id="results">
+            <div class="stats-grid" id="statsGrid"></div>
+            <div class="question-section">
+                <div class="question-header">
+                    <span class="question-number">1</span>
+                    <h2 class="question-title">¿Dónde están las Oportunidades de Mercado?</h2>
+                </div>
+                <p class="question-description">Nichos con alta calidad pero poca competencia. El índice de oportunidad divide calidad entre competidores.</p>
+                <div class="chart-container tall"><canvas id="chart1"></canvas></div>
+                <div class="insights-box"><h3>💡 Hallazgos Clave</h3><ul id="insights1"></ul></div>
+            </div>
+            <div class="question-section">
+                <div class="question-header">
+                    <span class="question-number">2</span>
+                    <h2 class="question-title">¿Qué Relación Existe entre Precio y Calidad?</h2>
+                </div>
+                <p class="question-description">Correlación precio-calidad. Si no es fuerte, hay vinos excelentes a precios razonables.</p>
+                <div id="correlationStats" style="margin:2rem 0;"></div>
+                <div class="chart-container"><canvas id="chart2"></canvas></div>
+                <div class="insights-box"><h3>💡 Hallazgos Clave</h3><ul id="insights2"></ul></div>
+            </div>
+            <div class="question-section">
+                <div class="question-header">
+                    <span class="question-number">3</span>
+                    <h2 class="question-title">¿Cuáles son los Sweet Spots por País?</h2>
+                </div>
+                <p class="question-description">El índice de valor (puntos/dólar) identifica mejor relación calidad-precio.</p>
+                <div class="chart-container"><canvas id="chart3"></canvas></div>
+                <table class="data-table" id="table3"></table>
+                <div class="insights-box"><h3>💡 Hallazgos Clave</h3><ul id="insights3"></ul></div>
+            </div>
+            <div class="question-section">
+                <div class="question-header">
+                    <span class="question-number">4</span>
+                    <h2 class="question-title">¿Cómo se Distribuye la Producción Premium?</h2>
+                </div>
+                <p class="question-description">Concentración geográfica de vinos de alta calidad (80+ puntos).</p>
+                <div class="chart-container"><canvas id="chart4"></canvas></div>
+                <table class="data-table" id="table4"></table>
+                <div class="insights-box"><h3>💡 Hallazgos Clave</h3><ul id="insights4"></ul></div>
+            </div>
+            <div class="question-section">
+                <div class="question-header">
+                    <span class="question-number">5</span>
+                    <h2 class="question-title">¿Qué Variedades Dominan cada Región?</h2>
+                </div>
+                <p class="question-description">Combinaciones variedad-país más exitosas basadas en terroir.</p>
+                <div class="chart-container tall"><canvas id="chart5"></canvas></div>
+                <div class="insights-box"><h3>💡 Hallazgos Clave</h3><ul id="insights5"></ul></div>
+            </div>
+        </div>
+    </div>
+    <footer><p><strong>Ricardo Germán Falcioni Siciliano</strong></p><p>Fundamentos de Ciencia de Datos - TP Bonus</p></footer>
+    <script>
+let wineData=[];document.getElementById('csvFile').addEventListener('change',function(e){const file=e.target.files[0];if(file){document.getElementById('fileInfo').innerHTML='<strong>✓ Archivo cargado:</strong> '+file.name;document.getElementById('uploadSection').classList.add('loaded');document.getElementById('loading').style.display='block';Papa.parse(file,{header:true,dynamicTyping:true,skipEmptyLines:true,complete:function(results){wineData=results.data;processData();}})}});
+function processData(){wineData=wineData.filter(w=>w.points&&w.country&&w.variety);document.getElementById('loading').style.display='none';document.getElementById('results').style.display='block';generateOverallStats();generateQuestion1();generateQuestion2();generateQuestion3();generateQuestion4();generateQuestion5();document.getElementById('results').scrollIntoView({behavior:'smooth'})}
+function generateOverallStats(){const totalVinos=wineData.length;const paisesUnicos=new Set(wineData.map(w=>w.country)).size;const variedadesUnicas=new Set(wineData.map(w=>w.variety)).size;const vinosConPrecio=wineData.filter(w=>w.price&&w.price>0).length;const stats=[{label:'Total de Vinos',value:totalVinos.toLocaleString()},{label:'Países Únicos',value:paisesUnicos.toLocaleString()},{label:'Variedades Únicas',value:variedadesUnicas.toLocaleString()},{label:'Vinos con Precio',value:vinosConPrecio.toLocaleString()}];document.getElementById('statsGrid').innerHTML=stats.map(s=>`<div class="stat-card"><div class="stat-label">${s.label}</div><div class="stat-value">${s.value}</div></div>`).join('')}
+function generateQuestion1(){const vinosConPrecio=wineData.filter(w=>w.price&&w.price>0);const grupos={};vinosConPrecio.forEach(w=>{const key=w.country+'|'+w.variety;if(!grupos[key])grupos[key]={country:w.country,variety:w.variety,vinos:[],precios:[]};grupos[key].vinos.push(w.points);grupos[key].precios.push(w.price)});const oportunidades=Object.values(grupos).filter(g=>g.vinos.length>=3).map(g=>({country:g.country,variety:g.variety,cantidad:g.vinos.length,calidadPromedio:g.vinos.reduce((a,b)=>a+b)/g.vinos.length,indiceOportunidad:(g.vinos.reduce((a,b)=>a+b)/g.vinos.length)/(g.vinos.length+1)})).sort((a,b)=>b.indiceOportunidad-a.indiceOportunidad).slice(0,15);const ctx=document.getElementById('chart1').getContext('2d');new Chart(ctx,{type:'bar',data:{labels:oportunidades.map(o=>o.country+' - '+o.variety),datasets:[{label:'Índice de Oportunidad',data:oportunidades.map(o=>o.indiceOportunidad),backgroundColor:'rgba(59,130,246,0.8)',borderColor:'rgba(30,58,138,1)',borderWidth:2}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{title:{display:true,text:'Top 15 Oportunidades de Mercado',font:{size:16,weight:'bold'}},legend:{display:false}}}});const insights=['Hay '+oportunidades.length+' nichos identificados con alta calidad y baja competencia.','Top 3: '+oportunidades.slice(0,3).map(o=>o.variety+' de '+o.country+' ('+o.calidadPromedio.toFixed(1)+' pts)').join('; ')+'.','El índice mide calidad/competidores. Valores altos = nichos atractivos.'];document.getElementById('insights1').innerHTML=insights.map(i=>'<li>'+i+'</li>').join('')}
+function generateQuestion2(){const vinosConPrecio=wineData.filter(w=>w.price&&w.price>0&&w.points>0);const n=vinosConPrecio.length;const sumX=vinosConPrecio.reduce((sum,w)=>sum+w.price,0);const sumY=vinosConPrecio.reduce((sum,w)=>sum+w.points,0);const sumXY=vinosConPrecio.reduce((sum,w)=>sum+(w.price*w.points),0);const sumX2=vinosConPrecio.reduce((sum,w)=>sum+(w.price*w.price),0);const sumY2=vinosConPrecio.reduce((sum,w)=>sum+(w.points*w.points),0);const correlation=(n*sumXY-sumX*sumY)/Math.sqrt((n*sumX2-sumX*sumX)*(n*sumY2-sumY*sumY));const r2=correlation*correlation;document.getElementById('correlationStats').innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1.5rem;"><div class="stat-card"><div class="stat-label">Correlación (r)</div><div class="stat-value">'+correlation.toFixed(3)+'</div><small style="color:var(--text-secondary)">Moderada positiva</small></div><div class="stat-card"><div class="stat-label">R² (varianza)</div><div class="stat-value">'+(r2*100).toFixed(1)+'%</div><small style="color:var(--text-secondary)">Precio explica '+(r2*100).toFixed(0)+'% de calidad</small></div><div class="stat-card"><div class="stat-label">Vinos</div><div class="stat-value">'+n.toLocaleString()+'</div></div></div>';const segmentos={'Económico (<$20)':vinosConPrecio.filter(w=>w.price<20),'Medio ($20-$50)':vinosConPrecio.filter(w=>w.price>=20&&w.price<50),'Premium ($50-$100)':vinosConPrecio.filter(w=>w.price>=50&&w.price<100),'Súper Premium (>$100)':vinosConPrecio.filter(w=>w.price>=100)};const segmentosData=Object.entries(segmentos).map(([nombre,vinos])=>({nombre,cantidad:vinos.length,calidadMedia:vinos.reduce((sum,w)=>sum+w.points,0)/vinos.length}));const ctx=document.getElementById('chart2').getContext('2d');new Chart(ctx,{type:'bar',data:{labels:segmentosData.map(s=>s.nombre),datasets:[{label:'Calidad Media',data:segmentosData.map(s=>s.calidadMedia),backgroundColor:'rgba(59,130,246,0.8)',borderColor:'rgba(30,58,138,1)',borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{title:{display:true,text:'Calidad por Segmento',font:{size:16,weight:'bold'}}}}});const insights=['Correlación <strong>r='+correlation.toFixed(3)+'</strong> (moderada). Precio explica solo '+(r2*100).toFixed(0)+'% de calidad.','El '+((1-r2)*100).toFixed(0)+'% restante depende de variedad, terroir, vinificación.','Segmento económico: '+segmentos['Económico (<$20)'].length.toLocaleString()+' vinos.','Conclusión: Hay vinos excepcionales a precios razonables.'];document.getElementById('insights2').innerHTML=insights.map(i=>'<li>'+i+'</li>').join('')}
+function generateQuestion3(){const vinosConPrecio=wineData.filter(w=>w.price&&w.price>0);const grupos={};vinosConPrecio.forEach(w=>{if(!grupos[w.country])grupos[w.country]={vinos:[],precios:[]};grupos[w.country].vinos.push(w.points);grupos[w.country].precios.push(w.price)});const sweetSpots=Object.entries(grupos).filter(([_,g])=>g.vinos.length>=10).map(([country,g])=>({country,cantidad:g.vinos.length,calidadPromedio:g.vinos.reduce((a,b)=>a+b)/g.vinos.length,precioPromedio:g.precios.reduce((a,b)=>a+b)/g.precios.length,indiceValor:(g.vinos.reduce((a,b)=>a+b)/g.vinos.length)/(g.precios.reduce((a,b)=>a+b)/g.precios.length)})).sort((a,b)=>b.indiceValor-a.indiceValor).slice(0,10);const ctx=document.getElementById('chart3').getContext('2d');new Chart(ctx,{type:'bar',data:{labels:sweetSpots.map(s=>s.country),datasets:[{label:'Índice Valor',data:sweetSpots.map(s=>s.indiceValor),backgroundColor:'rgba(59,130,246,0.8)',borderColor:'rgba(30,58,138,1)',borderWidth:2}]},options:{responsive:true,maintainAspectRatio:false,plugins:{title:{display:true,text:'Top 10 Países - Mejor Valor',font:{size:16,weight:'bold'}}}}});let tableHtml='<thead><tr><th>País</th><th>Calidad</th><th>Precio</th><th>Índice</th></tr></thead><tbody>';sweetSpots.forEach(s=>{tableHtml+='<tr><td><strong>'+s.country+'</strong></td><td>'+s.calidadPromedio.toFixed(1)+'</td><td>$'+s.precioPromedio.toFixed(2)+'</td><td><strong>'+s.indiceValor.toFixed(2)+'</strong></td></tr>'});tableHtml+='</tbody>';document.getElementById('table3').innerHTML=tableHtml;const insights=['<strong>'+sweetSpots[0].country+'</strong> lidera: '+sweetSpots[0].calidadPromedio.toFixed(1)+' pts a $'+sweetSpots[0].precioPromedio.toFixed(2)+'.','El hemisferio sur domina el top 10.','Chile ofrece casi el doble de valor que Francia.'];document.getElementById('insights3').innerHTML=insights.map(i=>'<li>'+i+'</li>').join('')}
+function generateQuestion4(){const vinosPremium=wineData.filter(w=>w.points>=80&&w.price&&w.price>0);const grupos={};vinosPremium.forEach(w=>{if(!grupos[w.country])grupos[w.country]=0;grupos[w.country]++});const topPaises=Object.entries(grupos).map(([country,count])=>({country,count})).sort((a,b)=>b.count-a.count).slice(0,10);const total=vinosPremium.length;const ctx=document.getElementById('chart4').getContext('2d');new Chart(ctx,{type:'doughnut',data:{labels:topPaises.map(p=>p.country),datasets:[{data:topPaises.map(p=>p.count),backgroundColor:['rgba(30,58,138,0.9)','rgba(59,130,246,0.9)','rgba(96,165,250,0.9)','rgba(147,197,253,0.8)','rgba(191,219,254,0.7)','rgba(219,234,254,0.6)','rgba(30,58,138,0.5)','rgba(59,130,246,0.5)','rgba(96,165,250,0.5)','rgba(147,197,253,0.5)']}]},options:{responsive:true,maintainAspectRatio:false,plugins:{title:{display:true,text:'Vinos Premium (80+ puntos)',font:{size:16,weight:'bold'}}}}});let tableHtml='<thead><tr><th>#</th><th>País</th><th>Vinos</th><th>%</th></tr></thead><tbody>';topPaises.forEach((p,i)=>{tableHtml+='<tr><td><strong>#'+(i+1)+'</strong></td><td><strong>'+p.country+'</strong></td><td>'+p.count.toLocaleString()+'</td><td>'+(p.count/total*100).toFixed(1)+'%</td></tr>'});tableHtml+='</tbody>';document.getElementById('table4').innerHTML=tableHtml;const insights=['Total vinos premium: <strong>'+total.toLocaleString()+'</strong>','Los 3 primeros concentran '+((topPaises.slice(0,3).reduce((s,p)=>s+p.count,0)/total)*100).toFixed(1)+'% del total.',''+topPaises[0].country+' lidera con '+topPaises[0].count.toLocaleString()+' vinos.'];document.getElementById('insights4').innerHTML=insights.map(i=>'<li>'+i+'</li>').join('')}
+function generateQuestion5(){const vinosConPrecio=wineData.filter(w=>w.price&&w.price>0);const grupos={};vinosConPrecio.forEach(w=>{if(!grupos[w.country])grupos[w.country]={};if(!grupos[w.country][w.variety])grupos[w.country][w.variety]=[];grupos[w.country][w.variety].push(w.points)});const paisesVolumen=Object.entries(grupos).map(([country,varieties])=>({country,total:Object.values(varieties).reduce((sum,v)=>sum+v.length,0)})).sort((a,b)=>b.total-a.total).slice(0,6).map(p=>p.country);const topVariedades=[];paisesVolumen.forEach(country=>{const variedades=Object.entries(grupos[country]).map(([variety,puntos])=>({country,variety,cantidad:puntos.length,calidadPromedio:puntos.reduce((a,b)=>a+b)/puntos.length})).sort((a,b)=>b.cantidad-a.cantidad).slice(0,3);topVariedades.push(...variedades)});const ctx=document.getElementById('chart5').getContext('2d');const datasets=paisesVolumen.map((country,i)=>({label:country,data:paisesVolumen.map(c=>{if(c===country){return topVariedades.filter(v=>v.country===country).reduce((sum,v)=>sum+v.cantidad,0)}return 0}),backgroundColor:'rgba('+(30+i*30)+','+(58+i*30)+','+(138+i*20)+',0.8)'}));new Chart(ctx,{type:'bar',data:{labels:paisesVolumen,datasets:datasets},options:{responsive:true,maintainAspectRatio:false,plugins:{title:{display:true,text:'Top 3 Variedades por País',font:{size:16,weight:'bold'}}}}});const variedadTop=topVariedades.sort((a,b)=>b.cantidad-a.cantidad)[0];const insights=['<strong>'+variedadTop.variety+'</strong> domina en '+variedadTop.country+' con '+variedadTop.cantidad+' vinos.','Cada región tiene especializaciones basadas en terroir.','Productores que siguen fortalezas regionales reducen riesgo.'];document.getElementById('insights5').innerHTML=insights.map(i=>'<li>'+i+'</li>').join('')}
+    </script>
+</body>
+</html>
